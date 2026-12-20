@@ -28,12 +28,17 @@ select:focus,input:focus{border-color:var(--yellow)}
 .btn.red{background:var(--red);color:#fff}.btn.green{background:var(--green);color:#fff}
 .timer{font-variant-numeric:tabular-nums;font-weight:900;text-align:center;font-size:clamp(3.6rem,19vw,7rem);letter-spacing:1px;line-height:1.05;margin:6px 0 10px}
 .who{text-align:center;color:var(--mute);font-size:1rem;min-height:1.3em}
-#toggle{display:block;width:100%;min-height:34vh;border:0;border-radius:26px;font-size:2.6rem;font-weight:900;color:#fff;background:var(--green);box-shadow:0 8px 0 #1d6e64;touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer}
-#toggle.running{background:var(--red);box-shadow:0 8px 0 #9e2530}
-#toggle:active{transform:translateY(4px);box-shadow:0 4px 0 rgba(0,0,0,.3)}
-#toggle:disabled{background:#4a4f7a;box-shadow:0 8px 0 #33375a;color:#c9cbe0;font-size:1.4rem}
+.timer-card{touch-action:pan-y;padding:18px 14px 22px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.timer-card .timer,.timer-card .who{touch-action:pan-y}
+.ctl{display:flex;justify-content:center;padding:30px 0 34px;touch-action:pan-y}
+#toggle{display:block;width:min(70%,240px);height:60px;min-height:56px;margin:0 auto;border:0;border-radius:16px;font-size:1.35rem;letter-spacing:1.5px;font-weight:900;color:#fff;background:var(--green);box-shadow:0 5px 0 #1d6e64;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:pointer}
+#toggle.running{background:var(--red);box-shadow:0 5px 0 #9e2530;width:min(86%,320px);height:96px;font-size:1.9rem}
+#toggle:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.3)}
+#toggle:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+#toggle:disabled{background:#4a4f7a;box-shadow:0 5px 0 #33375a;color:#c9cbe0;font-size:1.05rem;letter-spacing:0;width:min(86%,300px)}
+body.timing .ctl{padding:26px 0 30px}
 body.timing .hide-timing{display:none}
-body.timing .timer{font-size:clamp(4.2rem,24vw,9rem)}
+body.timing .timer{font-size:clamp(3.4rem,18.5vw,8rem);white-space:nowrap}
 .result{text-align:center}
 .seg{display:flex;background:#11142b;border-radius:14px;padding:4px;gap:4px;margin:10px 0}
 .seg button{flex:1;border:0;border-radius:11px;padding:14px 6px;font-size:1.05rem;font-weight:800;background:transparent;color:var(--mute);cursor:pointer}
@@ -81,10 +86,10 @@ ol.board li.pb{background:linear-gradient(90deg,rgba(255,183,3,.28),rgba(255,183
   </div>
 </section>
 
-<section class="card">
+<section class="card timer-card">
   <div class="who" id="who"></div>
   <div class="timer" id="display">00:00.00</div>
-  <button id="toggle" disabled>Pick a name first</button>
+  <div class="ctl"><button id="toggle" type="button" disabled>Pick a name first</button></div>
   <div class="result hide-timing" id="result" style="display:none;margin-top:14px">
     <div class="date" id="resultInfo"></div>
     <div class="seg"><button id="markSolved" class="on">✅ Solved</button><button id="markUnsolved">🙈 Not solved</button></div>
@@ -210,16 +215,28 @@ function updateToggle(){
   if (running) return;
   b.disabled = !selected; b.textContent = selected ? "START" : "Pick a name first";
 }
-$("toggle").addEventListener("pointerdown", async e => {
-  e.preventDefault();
+// Start/Stop fire on a deliberate CLICK only (never pointerdown/touchstart), and are ignored if the finger moved (a scroll).
+let gx=0, gy=0, gMoved=false, gDownAt=0, lastStartAt=0;
+const MOVE_PX = 8;
+const tg = $("toggle");
+tg.addEventListener("pointerdown", e => { gx=e.clientX; gy=e.clientY; gMoved=false; gDownAt=performance.now(); });
+tg.addEventListener("pointermove", e => { if (Math.hypot(e.clientX-gx, e.clientY-gy) > MOVE_PX) gMoved=true; });
+tg.addEventListener("pointercancel", () => { gMoved=true; });
+tg.addEventListener("contextmenu", e => e.preventDefault());
+tg.addEventListener("click", async e => {
+  if (gMoved) { gMoved=false; return; }
+  const now = performance.now();
+  if (running && now - lastStartAt < 400) return; // ignore accidental double-tap right after Start
+  const stopAt = (running && gDownAt && now - gDownAt < 1000 && gDownAt > lastStartAt) ? gDownAt : now; // time the stop from the moment of touch
+  gDownAt = 0;
   if (!running) {
     if (!selected) return;
     if (!getPass()) { const ok = await ensurePass(); if(!ok) return; }
-    running = true; t0 = performance.now(); document.body.classList.add("timing");
+    running = true; t0 = performance.now(); lastStartAt = t0; document.body.classList.add("timing");
     $("toggle").classList.add("running"); $("toggle").textContent = "STOP"; $("result").style.display="none"; updateToggle();
     lockOn(); tick();
   } else {
-    const ms = Math.max(1, Math.round(performance.now()-t0)); cancelAnimationFrame(raf); running=false; lockOff();
+    const ms = Math.max(1, Math.round(stopAt-t0)); cancelAnimationFrame(raf); running=false; lockOff();
     $("display").textContent = fmt(ms); document.body.classList.remove("timing");
     $("toggle").classList.remove("running"); $("toggle").disabled = true; $("toggle").textContent = "Saving…";
     const r = await call("add_attempt",{ p_player: selected, p_time_ms: ms, p_solved: true });
